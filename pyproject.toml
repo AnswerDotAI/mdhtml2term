@@ -20,6 +20,10 @@ dev = ["fastship", "mdhtml2term[test]"]
 Homepage = "https://github.com/AnswerDotAI/mdhtml2term"
 
 Documentation = "https://AnswerDotAI.github.io/mdhtml2term/"
+
+[project.entry-points.nbdev]
+mdhtml2term = "mdhtml2term._modidx:d"
+
 [tool.maturin]
 manifest-path = "py/Cargo.toml"
 python-source = "python"
