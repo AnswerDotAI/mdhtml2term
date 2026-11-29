@@ -6,9 +6,7 @@ mod core {
     #[pymodule_init]
     fn init(m: &Bound<'_, PyModule>) -> PyResult<()> { m.add("__version__", env!("CARGO_PKG_VERSION")) }
 
-    fn style(name: Option<&str>) -> PyResult<Option<CiteStyle>> {
-        name.map(CiteStyle::parse).transpose().map_err(PyValueError::new_err)
-    }
+    fn style(name: Option<&str>) -> PyResult<Option<CiteStyle>> { name.map(CiteStyle::parse).transpose().map_err(PyValueError::new_err) }
 
     /// Original Markdown and rendered terminal rows for a selectable block.
     #[pyclass(module = "mdhtml2term.core", frozen, get_all)]
@@ -23,8 +21,8 @@ mod core {
     /// Render selectable blocks with their original Markdown source.
     #[pyfunction(signature = (source, width, *, cite_style=None))]
     fn sections(source: &str, width: u16, cite_style: Option<&str>) -> PyResult<Vec<Section>> {
-        Ok(mdhtml2term::sections_with_style(source, width, style(cite_style)?).into_iter().map(|s|
-            Section { source: s.source.into_owned(), rows: s.rows, code: s.code }).collect())
+        Ok(mdhtml2term::sections_with_style(source, width, style(cite_style)?).into_iter()
+            .map(|s| Section { source: s.source.into_owned(), rows: s.rows, code: s.code }).collect())
     }
 
     /// Render an HTML fragment without interpreting Markdown.

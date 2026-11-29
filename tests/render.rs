@@ -52,7 +52,9 @@ Howard and Ruder {#ruder year=2018}
             assert!(text.contains("Table 1: Training runs") && text.contains("optimizer"));
             assert!(text.contains("Data") && text.matches("https://data.test").count() == 1 && text.matches("https://run.test").count() == 1);
             assert!(text.contains("[x] Data") && text.contains("[ ]") && text.contains("3. Release"), "{text}");
-            if width == 72 { assert!(text.contains("results") && text.matches("https://named.run").count() == 1 && text.matches("https://bare.run").count() == 1, "{text}"); }
+            if width == 72 {
+                assert!(text.contains("results") && text.matches("https://named.run").count() == 1 && text.matches("https://bare.run").count() == 1, "{text}");
+            }
             let end = |value: &str| {
                 let row = plain.iter().find(|r| r.contains(value)).unwrap();
                 row[..row.find(value).unwrap()].width() + value.len()
