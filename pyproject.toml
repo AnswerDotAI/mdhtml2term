@@ -21,7 +21,7 @@ Homepage = "https://github.com/AnswerDotAI/mdhtml2term"
 
 Documentation = "https://AnswerDotAI.github.io/mdhtml2term/"
 
-[project.entry-points.nbdev]
+[project.entry-points.fastship]
 mdhtml2term = "mdhtml2term._modidx:d"
 
 [tool.maturin]

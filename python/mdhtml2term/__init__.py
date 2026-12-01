@@ -9,6 +9,7 @@ secs = sections(md, width=72)
 assert rows and len(secs) == 2 and not secs[0].code
 ```
 """
+# - title: Terminal rendering
 
 from .core import __version__
 
