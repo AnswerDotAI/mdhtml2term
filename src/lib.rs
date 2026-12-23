@@ -64,7 +64,9 @@ fn table(html: &str, width: u16) -> Option<String> {
             let mut cells = Vec::new();
             for cell in dom.element_children(row) {
                 if dom.attr(cell, "rowspan").is_some() || dom.attr(cell, "colspan").is_some() { return None; }
-                let text = config::plain_no_decorate().min_wrap_width(1).string_from_read(children_html(&dom, cell).as_bytes(), width.into()).ok()?;
+                // Text is never wider than its markup, so only the table wraps it.
+                let html = children_html(&dom, cell);
+                let text = config::plain_no_decorate().min_wrap_width(1).string_from_read(html.as_bytes(), html.len().max(1)).ok()?;
                 cells.push(Cell::new(text.trim_end()).set_alignment(match dom.attr(cell, "align") {
                     Some("right") => CellAlignment::Right, Some("center") => CellAlignment::Center, _ => CellAlignment::Left
                 }));
@@ -82,13 +84,13 @@ fn checkboxes(html: &str) -> String {
     for id in dom.descendants(DOCUMENT) {
         if dom.tag(id) != Some("input") || dom.attr(id, "type") != Some("checkbox") { continue; }
         let marker = dom.create_text(if dom.attr(id, "checked").is_some() { "[x]" } else { "[ ]" });
-        dom.replace_child(dom.parent(id).unwrap(), marker, id).unwrap();
+        dom.replace(id, marker).unwrap();
     }
     dom.to_html(DOCUMENT)
 }
 
 fn bake(doc: &mut Document, cite_style: Option<CiteStyle>) -> Result<(), String> {
-    bake_document(doc, &BakeOptions { refs: RefsMode::Lenient, links: false, cite_style, ..Default::default() }).map(|_| ())
+    bake_document(doc, &BakeOptions { refs: RefsMode::Lenient, links: false, cite_style, ..Default::default() })
 }
 
 fn decorate(node: EncodeNode<'_>, html: &str, width: u16) -> Option<String> {
