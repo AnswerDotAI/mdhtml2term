@@ -23,7 +23,7 @@ doctest = false
 [dependencies]
 comfy-table = { version = "8", default-features = false }
 html2text = { version = "0.17", features = ["css"] }
-mdhtml-crate = ">=0.1.51"
+mdhtml-crate = ">=0.2.0"
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
 textwrap = { version = "0.16", default-features = false, features = ["unicode-width"] }
 unicode-width = "0.2"
