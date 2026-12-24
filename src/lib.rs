@@ -4,9 +4,9 @@ use html2text::{config, render::RichAnnotation};
 pub use mdhtml::resolve::CiteStyle;
 use mdhtml::{
     Block, Document, Inline, fast5ever::{DOCUMENT, Dom, NodeId, parse_fragment}, parse, plain,
-    render::{EncodeNode, encode_document_parts_with, encode_document_with, escape_text}, resolve::{BakeOptions, RefsMode, bake_document}
+    render::{EncodeNode, checkbox, encode_document_parts_with, encode_document_with, escape_text}, resolve::{BakeOptions, RefsMode, bake_document}
 };
-use std::{borrow::Cow, fmt::Write, sync::LazyLock};
+use std::{borrow::Cow, sync::LazyLock};
 use syntect::{highlighting::ThemeSet, html::highlighted_html_for_string, parsing::SyntaxSet};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -28,20 +28,19 @@ fn theme() -> &'static syntect::highlighting::Theme {
 
 fn code(text: &str, lang: &str) -> Option<String> { highlighted_html_for_string(text, &SYNTAX, SYNTAX.find_syntax_by_token(lang)?, theme()).ok() }
 
+fn sgr(code: &str) -> String { format!("\x1b[{code}m") }
+
+fn rgb(r: u8, g: u8, b: u8) -> String { sgr(&format!("38;2;{r};{g};{b}")) }
+
 /// Unwrapped syntax spans as (SGR prefix, original text). Text offsets include tabs and newlines.
 pub fn highlight_spans<'a>(text: &'a str, lang: &str) -> Vec<(String, &'a str)> {
-    use syntect::{easy::HighlightLines, util::LinesWithEndings};
-    let Some(syntax) = SYNTAX.find_syntax_by_token(lang) else { return vec![(String::new(), text)] };
-    let mut highlighter = HighlightLines::new(syntax, theme());
-    let mut spans = Vec::new();
-    for line in LinesWithEndings::from(text) {
-        let Ok(tokens) = highlighter.highlight_line(line, &SYNTAX) else { return vec![(String::new(), text)] };
-        for (style, token) in tokens {
-            let c = style.foreground;
-            spans.push((format!("\x1b[38;2;{};{};{}m", c.r, c.g, c.b), token));
-        }
-    }
-    spans
+    use syntect::{easy::HighlightLines, highlighting::Style, util::LinesWithEndings};
+    let spans = || {
+        let mut highlighter = HighlightLines::new(SYNTAX.find_syntax_by_token(lang)?, theme());
+        let lines = LinesWithEndings::from(text).map(|line| highlighter.highlight_line(line, &SYNTAX)).collect::<Result<Vec<_>, _>>().ok()?;
+        Some(lines.concat().into_iter().map(|(Style { foreground: c, .. }, token)| (rgb(c.r, c.g, c.b), token)).collect())
+    };
+    spans().unwrap_or_else(|| vec![(String::new(), text)])
 }
 
 fn children_html(dom: &Dom, id: NodeId) -> String { dom.children(id).iter().map(|&child| dom.to_html(child)).collect() }
@@ -79,16 +78,6 @@ fn table(html: &str, width: u16) -> Option<String> {
     Some(format!("<div>{caption}<pre>{}</pre></div>", escaped(&text)))
 }
 
-fn checkboxes(html: &str) -> String {
-    let mut dom = parse_fragment(html, "div");
-    for id in dom.descendants(DOCUMENT) {
-        if dom.tag(id) != Some("input") || dom.attr(id, "type") != Some("checkbox") { continue; }
-        let marker = dom.create_text(if dom.attr(id, "checked").is_some() { "[x]" } else { "[ ]" });
-        dom.replace(id, marker).unwrap();
-    }
-    dom.to_html(DOCUMENT)
-}
-
 fn bake(doc: &mut Document, cite_style: Option<CiteStyle>) -> Result<(), String> {
     bake_document(doc, &BakeOptions { refs: RefsMode::Lenient, links: false, cite_style, ..Default::default() })
 }
@@ -97,7 +86,7 @@ fn decorate(node: EncodeNode<'_>, html: &str, width: u16) -> Option<String> {
     match node {
         EncodeNode::Block(Block::Heading { .. }) => Some(format!("<strong style=\"color:magenta\">{html}</strong>")),
         EncodeNode::Block(Block::Table { .. }) => table(html, width),
-        EncodeNode::Block(Block::List { items, .. }) if items.iter().any(|i| i.checked.is_some()) => Some(checkboxes(html)),
+        EncodeNode::Block(Block::List { .. }) => Some(html.replace(checkbox(true), "[x]").replace(checkbox(false), "[ ]")),
         EncodeNode::Block(Block::CodeBlock { lang: Some(lang), text, .. }) => code(text, lang),
         EncodeNode::Inline(Inline::Link { url, children, .. }) if !url.starts_with('#') && plain(children) != *url => {
             Some(format!("{html} ({})", escaped(url)))
@@ -106,19 +95,14 @@ fn decorate(node: EncodeNode<'_>, html: &str, width: u16) -> Option<String> {
     }
 }
 
-fn styled(out: &mut String, tags: &[RichAnnotation], text: &str) {
+fn styled(tags: &[RichAnnotation], text: &str) -> String {
     use RichAnnotation::*;
-    let start = out.len();
-    for tag in tags {
-        match tag {
-            Strong => out.push_str("\x1b[1m"), Emphasis => out.push_str("\x1b[3m"), Strikeout => out.push_str("\x1b[9m"), Code => out.push_str("\x1b[36m"),
-            Link(_) => out.push_str("\x1b[4;34m"), Image(_) => out.push_str("\x1b[2m"),
-            Colour(rgb) => { let _ = write!(out, "\x1b[38;2;{};{};{}m", rgb.r, rgb.g, rgb.b); } _ => ()
-        }
-    }
-    let reset = out.len() != start;
-    out.extend(text.chars().filter(|c| !c.is_control()));
-    if reset { out.push_str("\x1b[0m"); }
+    let codes: String = tags.iter().map(|tag| match tag {
+        Strong => sgr("1"), Emphasis => sgr("3"), Strikeout => sgr("9"), Code => sgr("36"), Link(_) => sgr("4;34"), Image(_) => sgr("2"),
+        Colour(c) => rgb(c.r, c.g, c.b), _ => String::new()
+    }).collect();
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    if codes.is_empty() { text } else { format!("{codes}{text}{}", sgr("0")) }
 }
 
 fn literal(text: &str, width: u16) -> Vec<String> {
@@ -141,21 +125,14 @@ pub fn render_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>
 
 /// Render a notebook HTML fragment without interpreting it as Markdown.
 pub fn render_html(html: &str, width: u16) -> Vec<String> {
-    if width == 0 { return vec![]; }
     let config = config::rich().use_doc_css().unicode_strikeout(false).min_wrap_width(1).allow_width_overflow();
     let Ok(lines) = config.lines_from_read(html.as_bytes(), width.into()) else { return vec![] };
-    let mut rows = Vec::new();
-    for line in lines {
-        // Nested list and quote prefixes can be wider than the terminal itself.
-        if line.tagged_strings().map(|s| s.width()).sum::<usize>() > usize::from(width) {
-            rows.extend(literal(&line.tagged_strings().map(|s| s.s.as_str()).collect::<String>(), width));
-        } else {
-            let mut row = String::new();
-            for span in line.tagged_strings() { styled(&mut row, &span.tag, &span.s); }
-            rows.push(row);
-        }
-    }
-    rows
+    lines.iter().flat_map(|line| {
+            let text: String = line.tagged_strings().map(|span| span.s.as_str()).collect();
+            // Nested list and quote prefixes can be wider than the terminal itself.
+            if text.width() > usize::from(width) { literal(&text, width) } else { vec![line.tagged_strings().map(|span| styled(&span.tag, &span.s)).collect()] }
+        })
+        .collect()
 }
 
 /// A selectable block's original Markdown, or the collected definitions for the endnotes.
@@ -181,7 +158,7 @@ pub fn sections_with_style(source: &str, width: u16, cite_style: Option<CiteStyl
 
 /// Syntax-highlight literal source without interpreting any of it as Markdown.
 pub fn highlight(text: &str, language: &str, width: u16) -> Vec<String> {
-    if text.is_empty() || width == 0 { return vec![]; }
+    if text.is_empty() { return vec![]; }
     let html = code(text, language).unwrap_or_else(|| format!("<pre>{}</pre>", escaped(text)));
     render_html(&html, width)
 }
