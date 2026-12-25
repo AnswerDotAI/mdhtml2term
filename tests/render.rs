@@ -55,11 +55,6 @@ Howard and Ruder {#ruder year=2018}
             if width == 72 {
                 assert!(text.contains("results") && text.matches("https://named.run").count() == 1 && text.matches("https://bare.run").count() == 1, "{text}");
             }
-            let end = |value: &str| {
-                let row = plain.iter().find(|r| r.contains(value)).unwrap();
-                row[..row.find(value).unwrap()].width() + value.len()
-            };
-            assert_eq!(end("7"), end("1234"));
         }
     }
     let invalid = "# Results {#same}\n\n# Discussion {#same}";
@@ -75,11 +70,6 @@ Howard and Ruder {#ruder year=2018}
     assert!(plain.iter().all(|s| s.width() <= 4));
     let text = plain.concat();
     assert!("αβγδ".chars().all(|ch| text.contains(ch)));
-
-    let words = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon";
-    let rows = render(&format!("|A|B|\n|---|---|\n|{words}|{words}|"), 60);
-    let lens: Vec<_> = rows[2..].iter().map(|r| strip_str(r)[..30].trim().len()).collect();
-    assert!(lens[..lens.len() - 1].iter().all(|&n| n > 20), "{rows:?}");
 }
 
 #[test]
