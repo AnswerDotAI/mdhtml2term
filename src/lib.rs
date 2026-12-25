@@ -1,10 +1,9 @@
 //! MDHTML Markdown rendered as terminal rows. The caller supplies the width after subtracting its gutter.
-use comfy_table::{Cell, CellAlignment, ContentArrangement, LineStyle, Table, TableStyle};
 use html2text::{config, render::RichAnnotation};
 pub use mdhtml::resolve::CiteStyle;
 use mdhtml::{
-    Block, Document, Inline, fast5ever::{DOCUMENT, Dom, NodeId, parse_fragment}, parse, plain,
-    render::{EncodeNode, checkbox, encode_document_parts_with, encode_document_with, escape_text}, resolve::{BakeOptions, RefsMode, bake_document}
+    Block, Document, Inline, parse, plain, render::{EncodeNode, checkbox, encode_document_parts_with, encode_document_with, escape_text},
+    resolve::{BakeOptions, RefsMode, bake_document}
 };
 use std::{borrow::Cow, sync::LazyLock};
 use syntect::{highlighting::ThemeSet, html::highlighted_html_for_string, parsing::SyntaxSet};
@@ -43,49 +42,18 @@ pub fn highlight_spans<'a>(text: &'a str, lang: &str) -> Vec<(String, &'a str)> 
     spans().unwrap_or_else(|| vec![(String::new(), text)])
 }
 
-fn children_html(dom: &Dom, id: NodeId) -> String { dom.children(id).iter().map(|&child| dom.to_html(child)).collect() }
-
-fn table(html: &str, width: u16) -> Option<String> {
-    // Use the encoded cell contents: links, footnotes and citations already belong to the document.
-    let dom = parse_fragment(html, "div");
-    let root = *dom.element_children(DOCUMENT).first()?;
-    let mut t = Table::new();
-    t.load_style(TableStyle::new().header_separator(LineStyle::none().fill('─').junction('─'))).set_width(width)
-        .set_content_arrangement(ContentArrangement::Dynamic);
-    let mut caption = String::new();
-    for group in dom.element_children(root) {
-        let header = match dom.tag(group) {
-            Some("caption") => { caption = children_html(&dom, group); continue; } Some("thead") => true, Some("tbody" | "tfoot") => false, _ => continue
-        };
-        let rows = dom.element_children(group);
-        if header && rows.len() > 1 { return None; }
-        for row in rows {
-            let mut cells = Vec::new();
-            for cell in dom.element_children(row) {
-                if dom.attr(cell, "rowspan").is_some() || dom.attr(cell, "colspan").is_some() { return None; }
-                // Text is never wider than its markup, so only the table wraps it.
-                let html = children_html(&dom, cell);
-                let text = config::plain_no_decorate().min_wrap_width(1).string_from_read(html.as_bytes(), html.len().max(1)).ok()?;
-                cells.push(Cell::new(text.trim_end()).set_alignment(match dom.attr(cell, "align") {
-                    Some("right") => CellAlignment::Right, Some("center") => CellAlignment::Center, _ => CellAlignment::Left
-                }));
-            }
-            if header { t.set_header(cells); } else { t.add_row(cells); }
-        }
-    }
-    let text = t.to_string();
-    if text.lines().any(|s| s.width() > usize::from(width)) { return None; }
-    Some(format!("<div>{caption}<pre>{}</pre></div>", escaped(&text)))
-}
-
 fn bake(doc: &mut Document, cite_style: Option<CiteStyle>) -> Result<(), String> {
     bake_document(doc, &BakeOptions { refs: RefsMode::Lenient, links: false, cite_style, ..Default::default() })
 }
 
-fn decorate(node: EncodeNode<'_>, html: &str, width: u16) -> Option<String> {
+fn decorate(node: EncodeNode<'_>, html: &str) -> Option<String> {
     match node {
         EncodeNode::Block(Block::Heading { .. }) => Some(format!("<strong style=\"color:magenta\">{html}</strong>")),
-        EncodeNode::Block(Block::Table { .. }) => table(html, width),
+        EncodeNode::Block(Block::Table { caption, number, .. }) if !caption.is_empty() || number.is_some() => {
+            let (open, rest) = html.split_once('\n')?;
+            let (cap, tail) = rest.strip_prefix("<caption>")?.split_once("</caption>\n")?;
+            Some(format!("<div>{cap}</div>\n{open}\n{tail}"))
+        }
         EncodeNode::Block(Block::List { .. }) => Some(html.replace(checkbox(true), "[x]").replace(checkbox(false), "[ ]")),
         EncodeNode::Block(Block::CodeBlock { lang: Some(lang), text, .. }) => code(text, lang),
         EncodeNode::Inline(Inline::Link { url, children, .. }) if !url.starts_with('#') && plain(children) != *url => {
@@ -119,7 +87,7 @@ pub fn render(source: &str, width: u16) -> Vec<String> { render_with_style(sourc
 pub fn render_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>) -> Vec<String> {
     if source.is_empty() || width == 0 { return vec![]; }
     let mut doc = parse(source, &Default::default());
-    let html = bake(&mut doc, cite_style).and_then(|_| encode_document_with(&doc, &|n, h| Ok(decorate(n, h, width)), true));
+    let html = bake(&mut doc, cite_style).and_then(|_| encode_document_with(&doc, &|n, h| Ok(decorate(n, h)), true));
     html.map(|h| render_html(&h, width)).unwrap_or_else(|_| literal(source, width))
 }
 
@@ -145,7 +113,7 @@ pub fn sections(source: &str, width: u16) -> Vec<Section<'_>> { sections_with_st
 pub fn sections_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>) -> Vec<Section<'_>> {
     if source.is_empty() || width == 0 { return vec![]; }
     let (mut doc, sources) = mdhtml::parse_spanned(source, &Default::default());
-    let result = bake(&mut doc, cite_style).and_then(|_| encode_document_parts_with(&doc, &|n, h| Ok(decorate(n, h, width)), true));
+    let result = bake(&mut doc, cite_style).and_then(|_| encode_document_parts_with(&doc, &|n, h| Ok(decorate(n, h)), true));
     let Ok((parts, endnotes)) = result else { return vec![Section { source: source.into(), rows: literal(source, width), code: false }]; };
     let mut sections: Vec<_> = sources.into_iter().zip(&doc.blocks).zip(parts)
         .map(|((src, b), html)| Section { source: src.into(), rows: render_html(&html, width), code: matches!(b, Block::CodeBlock { .. }) }).collect();
