@@ -8,10 +8,10 @@ mod core {
 
     fn style(name: Option<&str>) -> PyResult<Option<CiteStyle>> { name.map(CiteStyle::parse).transpose().map_err(PyValueError::new_err) }
 
-    /// Original Markdown and rendered terminal rows for a selectable block.
+    /// Markdown and rendered terminal rows for a selectable block.
     #[pyclass(module = "mdhtml2term.core", frozen, get_all)]
     struct Section {
-        /// Original Markdown text for this block.
+        /// Original Markdown for a source block, or GitHub Markdown for the collected footnotes.
         source: String,
         /// Rendered ANSI SGR-styled terminal rows without trailing newlines.
         rows: Vec<String>,
@@ -27,9 +27,9 @@ mod core {
         Ok(mdhtml2term::render_with_style(source, width, style(cite_style)?))
     }
 
-    /// Render a Markdown document into selectable `Section` blocks with their original source and ANSI rows.
+    /// Render a Markdown document into selectable `Section` blocks with Markdown source and ANSI rows.
     ///
-    /// Collected footnote definitions appear as a final `Section`. Pass `cite_style='numeric'` or `cite_style='author-year'` to override the document's citation style (invalid values raise `ValueError`).
+    /// Collected footnote definitions appear as a final `Section` with GitHub Markdown as its source. Pass `cite_style='numeric'` or `cite_style='author-year'` to override the document's citation style (invalid values raise `ValueError`).
     #[pyfunction(signature = (source, width, *, cite_style=None))]
     fn sections(source: &str, width: u16, cite_style: Option<&str>) -> PyResult<Vec<Section>> {
         Ok(mdhtml2term::sections_with_style(source, width, style(cite_style)?).into_iter()

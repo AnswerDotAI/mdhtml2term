@@ -1,11 +1,11 @@
 //! MDHTML Markdown rendered as terminal rows. The caller supplies the width after subtracting its gutter.
-use html2text::{config, render::RichAnnotation};
+use html2text::{Element, Handle, config, local_name, render::RichAnnotation};
 pub use mdhtml::resolve::CiteStyle;
 use mdhtml::{
     Block, Document, Inline, parse, plain, render::{EncodeNode, checkbox, encode_document_parts_with, encode_document_with, escape_text},
     resolve::{BakeOptions, RefsMode, bake_document}
 };
-use std::{borrow::Cow, sync::LazyLock};
+use std::{borrow::Cow, rc::Rc, sync::LazyLock};
 use syntect::{highlighting::ThemeSet, html::highlighted_html_for_string, parsing::SyntaxSet};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -91,10 +91,28 @@ pub fn render_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>
     html.map(|h| render_html(&h, width)).unwrap_or_else(|_| literal(source, width))
 }
 
+// html2text lays out thead and tbody rows but drops tfoot.
+fn table_footers(root: &Handle) {
+    let mut pending = vec![root.clone()];
+    while let Some(parent) = pending.pop() {
+        for node in parent.children.borrow_mut().iter_mut() {
+            if matches!(&node.data, Element { name, .. } if name.local == local_name!("tfoot")) {
+                // The rows' weak parent links prevent Rc::get_mut.
+                for row in node.children.borrow().iter() { row.parent.take(); }
+                if let Element { name, .. } = &mut Rc::get_mut(node).expect("parent owns the footer").data { name.local = local_name!("tbody"); }
+                for row in node.children.borrow().iter() { row.parent.set(Some(Rc::downgrade(node))); }
+            }
+            if !node.children.borrow().is_empty() { pending.push(node.clone()); }
+        }
+    }
+}
+
 /// Render a notebook HTML fragment without interpreting it as Markdown.
 pub fn render_html(html: &str, width: u16) -> Vec<String> {
     let config = config::rich().use_doc_css().unicode_strikeout(false).min_wrap_width(1).allow_width_overflow();
-    let Ok(lines) = config.lines_from_read(html.as_bytes(), width.into()) else { return vec![] };
+    let Ok(dom) = config.parse_html(html.as_bytes()) else { return vec![] };
+    if html.as_bytes().windows(6).any(|s| s.eq_ignore_ascii_case(b"<tfoot")) { table_footers(&dom.document); }
+    let Ok(lines) = config.dom_to_render_tree(&dom).and_then(|tree| config.render_to_lines(tree, width.into())) else { return vec![] };
     lines.iter().flat_map(|line| {
             let text: String = line.tagged_strings().map(|span| span.s.as_str()).collect();
             // Nested list and quote prefixes can be wider than the terminal itself.
@@ -103,7 +121,7 @@ pub fn render_html(html: &str, width: u16) -> Vec<String> {
         .collect()
 }
 
-/// A selectable block's original Markdown, or the collected definitions for the endnotes.
+/// A selectable block's original Markdown, or GitHub Markdown for the collected endnotes.
 pub struct Section<'a> { pub source: Cow<'a, str>, pub rows: Vec<String>, pub code: bool }
 
 /// Resolve references across the document before laying out each top-level block.
@@ -119,7 +137,7 @@ pub fn sections_with_style(source: &str, width: u16, cite_style: Option<CiteStyl
         .map(|((src, b), html)| Section { source: src.into(), rows: render_html(&html, width), code: matches!(b, Block::CodeBlock { .. }) }).collect();
     if !endnotes.is_empty() {
         let definitions = Document { footnotes: doc.footnotes, ..Default::default() };
-        sections.push(Section { source: mdhtml::write_md::render_md(&definitions).into(), rows: render_html(&endnotes, width), code: false });
+        sections.push(Section { source: mdhtml::render_gfm(&definitions).into(), rows: render_html(&endnotes, width), code: false });
     }
     sections
 }

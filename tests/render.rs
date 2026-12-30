@@ -27,6 +27,11 @@ def train():
     return "done"
 ```
 
+<table>
+<tbody><tr><td>Completed</td><td>7</td></tr></tbody>
+<TFOOT class="sum"><tr><td>Total</td><td>7</td></tr></tfoot>
+</table>
+
 [^settings]: Use the same optimizer.
 
 ::: bibliography
@@ -39,6 +44,7 @@ Howard and Ruder {#ruder year=2018}
         assert_eq!(&sources[..2], ["# Training", "**See** [@ruder]{ref=text}."]);
         assert!(sources[2].starts_with("| Model") && sources[2].ends_with(": Training runs {#tbl-runs}"));
         assert!(sources[3].starts_with("> - [x] [Data]") && sources[3].contains("  - [ ] <https://run.test>"));
+        assert!(sources.iter().any(|s| s.contains("<TFOOT ")));
         assert!(sources.last().unwrap().starts_with("[^settings]:"));
         assert!(sections[0].rows[0].contains("\x1b[1m"));
         assert_eq!(sections.iter().filter(|s| s.code && s.source.starts_with("```python")).count(), 1);
@@ -50,6 +56,7 @@ Howard and Ruder {#ruder year=2018}
             let text = plain.join(" ");
             assert!(text.contains(citation) && text.contains("ULMFiT"));
             assert!(text.contains("Table 1: Training runs") && text.contains("optimizer"));
+            assert!(text.contains("Completed") && text.matches("Total").count() == 1, "{text}");
             assert!(text.contains("Data") && text.matches("https://data.test").count() == 1 && text.matches("https://run.test").count() == 1);
             assert!(text.contains("[x] Data") && text.contains("[ ]") && text.contains("3. Release"), "{text}");
             if width == 72 {
