@@ -87,7 +87,7 @@ pub fn render(source: &str, width: u16) -> Vec<String> { render_with_style(sourc
 pub fn render_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>) -> Vec<String> {
     if source.is_empty() || width == 0 { return vec![]; }
     let mut doc = parse(source, &Default::default());
-    let html = bake(&mut doc, cite_style).and_then(|_| encode_document_with(&doc, &|n, h| Ok(decorate(n, h)), true));
+    let html = bake(&mut doc, cite_style).and_then(|_| encode_document_with(&doc, &|n, h, _| Ok(decorate(n, h))));
     html.map(|h| render_html(&h, width)).unwrap_or_else(|_| literal(source, width))
 }
 
@@ -131,7 +131,7 @@ pub fn sections(source: &str, width: u16) -> Vec<Section<'_>> { sections_with_st
 pub fn sections_with_style(source: &str, width: u16, cite_style: Option<CiteStyle>) -> Vec<Section<'_>> {
     if source.is_empty() || width == 0 { return vec![]; }
     let (mut doc, sources) = mdhtml::parse_spanned(source, &Default::default());
-    let result = bake(&mut doc, cite_style).and_then(|_| encode_document_parts_with(&doc, &|n, h| Ok(decorate(n, h)), true));
+    let result = bake(&mut doc, cite_style).and_then(|_| encode_document_parts_with(&doc, &|n, h, _| Ok(decorate(n, h))));
     let Ok((parts, endnotes)) = result else { return vec![Section { source: source.into(), rows: literal(source, width), code: false }]; };
     let mut sections: Vec<_> = sources.into_iter().zip(&doc.blocks).zip(parts)
         .map(|((src, b), html)| Section { source: src.into(), rows: render_html(&html, width), code: matches!(b, Block::CodeBlock { .. }) }).collect();
